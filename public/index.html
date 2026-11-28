@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HomeGPT</title>
+<!-- marked: markdown -> html | dompurify: sanitize | hljs: code colors -->
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --fg: #1c1e22; --muted: #6b7280;
+    --border: #e2e5ea; --user-bubble: #d9f2c7; --accent: #3f7d1e;
+    --accent-strong: #2f5e16; --err: #b00020; --code-bg: #282c34;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1113; --panel: #171b1e; --fg: #e6e8ea; --muted: #9aa2ab;
+      --border: #2a3036; --user-bubble: #1e3413; --accent: #a6e22e;
+      --accent-strong: #c9f26a; --err: #ff6b6b; --code-bg: #282c34;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 16px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 5;
+  }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .5px; flex: 1; }
+  header h1 .dot { color: var(--accent); }
+  header button {
+    background: none; border: 1px solid var(--border); color: var(--muted);
+    border-radius: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer;
+  }
+  header button:hover { color: var(--fg); border-color: var(--muted); }
+
+  #chat { flex: 1; overflow-y: auto; padding: 16px 12px 8px; }
+  .inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+
+  .msg { max-width: 92%; padding: 10px 14px; border-radius: 14px; overflow-wrap: break-word; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: var(--user-bubble); white-space: pre-wrap; border-bottom-right-radius: 4px; }
+  .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); border-bottom-left-radius: 4px; min-width: 80px; }
+  .msg.error { border-color: var(--err); color: var(--err); }
+
+  .msg.assistant p:first-child { margin-top: 0; }
+  .msg.assistant p:last-child { margin-bottom: 0; }
+  .msg.assistant pre { background: var(--code-bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 8px 0; }
+  .msg.assistant code { font: 13.5px/1.5 "SF Mono", ui-monospace, Menlo, Consolas, monospace; }
+  .msg.assistant :not(pre) > code { background: rgba(128,128,128,.18); padding: 1px 5px; border-radius: 5px; }
+  .msg.assistant a { color: var(--accent); }
+
+  .code-wrap { position: relative; }
+  .code-head {
+    display: flex; justify-content: space-between; align-items: center;
+    background: #21252b; color: #9aa2ab; font: 11px/1 ui-monospace, monospace;
+    padding: 6px 10px; border-radius: 8px 8px 0 0; text-transform: uppercase; letter-spacing: 1px;
+  }
+  .code-wrap.has-head pre { border-radius: 0 0 8px 8px; margin-top: 0; }
+  .copy-btn {
+    background: none; border: 1px solid #3a4149; color: #cfd6dd; border-radius: 6px;
+    font-size: 11px; padding: 3px 8px; cursor: pointer;
+  }
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .srcs { margin: 4px 0 10px; font-size: 13px; color: var(--muted); }
+  .srcs summary { cursor: pointer; color: var(--accent); }
+  .srcs a { display: block; color: var(--muted); text-decoration: none; margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srcs a:hover { text-decoration: underline; }
+
+  #status { max-width: 760px; margin: 0 auto; padding: 0 4px; min-height: 22px;
+            font-size: 13px; color: var(--muted); display: none; }
+  #status.on { display: block; }
+  #status .spin { display: inline-block; width: 9px; height: 9px; margin-right: 6px;
+                  border: 2px solid var(--accent); border-top-color: transparent;
+                  border-radius: 50%; animation: rot .8s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+
+  footer { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); }
+  .composer { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end;
+              background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 6px 6px 6px 12px; }
+  #input {
+    flex: 1; border: 0; outline: 0; resize: none; background: transparent; color: var(--fg);
+    font: 16px/1.5 inherit; max-height: 160px; padding: 6px 0;
+  }
+  #send, #stop {
+    border: 0; border-radius: 10px; padding: 8px 14px; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  #send { background: var(--accent); color: #0e1113; }
+  #send:disabled { opacity: .4; cursor: default; }
+  #stop { background: var(--err); color: #fff; display: none; }
+
+  /* login overlay */
+  #login {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20;
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  #login.on { display: flex; }
+  #login .card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+                 padding: 22px; width: 100%; max-width: 340px; }
+  #login h2 { margin: 0 0 4px; font-size: 18px; }
+  #login p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+  #login input {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font-size: 16px;
+  }
+  #login .row { display: flex; gap: 8px; margin-top: 12px; }
+  #login button { flex: 1; border-radius: 10px; padding: 10px; font-size: 14px; cursor: pointer; border: 1px solid var(--border); background: none; color: var(--fg); }
+  #login button.go { background: var(--accent); border: 0; color: #0e1113; font-weight: 700; }
+  .hint { text-align: center; color: var(--muted); font-size: 14px; margin-top: 40px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span class="dot">&#9679;</span> HomeGPT <span style="font-weight:400;color:var(--muted);font-size:13px">qwen3 &middot; Pi 4</span></h1>
+  <button id="btn-new" title="Clear the conversation">New chat</button>
+  <button id="btn-key" title="Change stored key">Key</button>
+</header>
+
+<div id="chat"><div class="inner" id="msgs"></div></div>
+<div id="status"><span class="spin"></span><span id="status-text"></span></div>
+
+<footer>
+  <div class="composer">
+    <textarea id="input" rows="1" placeholder="Ask anything&hellip;" autocomplete="off" enterkeyhint="send"></textarea>
+    <button id="send">Send</button>
+    <button id="stop">Stop</button>
+  </div>
+</footer>
+
+<div id="login">
+  <div class="card">
+    <h2>HomeGPT access</h2>
+    <p>Enter the app password (or API key) set on the server. Stored only in this browser's localStorage.</p>
+    <input id="key-input" type="password" placeholder="password / API key" autocomplete="current-password">
+    <div class="row">
+      <button id="key-cancel">Cancel</button>
+      <button id="key-save" class="go">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const msgsEl = $("#msgs"), input = $("#input"), btnSend = $("#send"), btnStop = $("#stop");
+const statusEl = $("#status"), statusText = $("#status-text");
+
+const KEY_NAME = "homegpt_key";
+const HISTORY_SENT = 10;       // backend also caps, but keep the payload small
+const RENDER_MS = 300;         // markdown re-render throttle while streaming
+
+let history = [];              // [{role, content}] full conversation in memory
+let controller = null;         // AbortController for the in-flight request
+let streaming = false;
+
+marked.setOptions({ breaks: true, gfm: true });
+
+// ---------------------------------------------------------------- helpers
+function escText(el, text) { el.textContent = text; }   // never raw-assign user text to html
+
+function scrollDown(force) {
+  const c = $("#chat");
+  const nearBottom = c.scrollHeight - c.scrollTop - c.clientHeight < 120;
+  if (force || nearBottom) c.scrollTop = c.scrollHeight;
+}
+
+function setStatus(text) {
+  statusEl.classList.toggle("on", !!text);
+  statusText.textContent = text || "";
+}
+
+function autoresize() {
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 160) + "px";
+}
+
+// ---------------------------------------------------------------- rendering
+// Only ever fed by DOMPurify output - model text never reaches innerHTML raw.
+function mdToHtml(raw) {
+  return DOMPurify.sanitize(marked.parse(raw || ""), { ADD_ATTR: ["target", "rel"] });
+}
+
+function enhanceCode(container) {
+  container.querySelectorAll("pre > code").forEach((code) => {
+    const pre = code.parentElement;
+    if (pre.dataset.enhanced) return;
+    pre.dataset.enhanced = "1";
+    try { hljs.highlightElement(code); } catch (e) { /* CDN missing - plain text is fine */ }
+
+    const lang = (code.className.match(/language-([\w-]+)/) || [, "text"])[1];
+    const wrap = document.createElement("div");
+    wrap.className = "code-wrap has-head";
+    pre.parentElement.insertBefore(wrap, pre);
+    const head = document.createElement("div");
+    head.className = "code-head";
+    const lbl = document.createElement("span"); lbl.textContent = lang;
+    const btn = document.createElement("button");
+    btn.className = "copy-btn"; btn.textContent = "copy";
+    btn.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(code.textContent); btn.textContent = "copied!"; }
+      catch { btn.textContent = "failed"; }
+      setTimeout(() => (btn.textContent = "copy"), 1500);
+    });
+    head.append(lbl, btn);
+    wrap.append(head, pre);
+  });
+}
+
+function addUser(text) {
+  const el = document.createElement("div");
+  el.className = "msg user";
+  escText(el, text);
+  msgsEl.appendChild(el);
+  scrollDown(true);
+}
+
+function addAssistant() {
+  const el = document.createElement("div");
+  el.className = "msg assistant";
+  const srcs = document.createElement("details");
+  srcs.className = "srcs";
+  const body = document.createElement("div");
+  body.className = "body";
+  el.append(srcs, body);
+  msgsEl.appendChild(el);
+  scrollDown(true);
+  return { el, srcs, body };
+}
+
+function renderSources(detailsEl, urls) {
+  if (!urls.length) return;
+  const sum = document.createElement("summary");
+  sum.textContent = "Web sources (" + urls.length + ")";
+  detailsEl.appendChild(sum);
+  urls.forEach((u, i) => {
+    const a = document.createElement("a");
+    a.href = u; a.target = "_blank"; a.rel = "noopener";
+    a.textContent = "[" + (i + 1) + "] " + u.replace(/^https?:\/\//, "");
+    detailsEl.appendChild(a);
+  });
+  detailsEl.open = urls.length <= 2;
+}
+
+// ---------------------------------------------------------------- login
+function getKey() { return localStorage.getItem(KEY_NAME) || ""; }
+function openLogin(preferOpen) {
+  if (!getKey() && !preferOpen) return;
+  $("#key-input").value = getKey();
+  $("#login").classList.add("on");
+  $("#key-input").focus();
+}
+$("#btn-key").addEventListener("click", () => openLogin(true));
+$("#key-cancel").addEventListener("click", () => $("#login").classList.remove("on"));
+$("#key-save").addEventListener("click", saveKey);
+$("#key-input").addEventListener("keydown", (e) => { if (e.key === "Enter") saveKey(); });
+function saveKey() {
+  const v = $("#key-input").value.trim();
+  if (!v) return;
+  localStorage.setItem(KEY_NAME, v);
+  $("#login").classList.remove("on");
+}
+if (!getKey()) openLogin(true);
+
+// ---------------------------------------------------------------- send / stream
+btnSend.addEventListener("click", send);
+btnStop.addEventListener("click", () => controller && controller.abort());
+$("#btn-new").addEventListener("click", () => {
+  if (controller) controller.abort();
+  history = [];
+  msgsEl.innerHTML = "";
+  welcome();
+});
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+});
+input.addEventListener("input", autoresize);
+
+function welcome() {
+  const el = document.createElement("div");
+  el.className = "hint";
+  el.textContent = "Private chat on your Raspberry Pi. Every question is searched on the web first.";
+  msgsEl.appendChild(el);
+}
+if (!msgsEl.children.length) welcome();
+
+async function send() {
+  if (streaming) return;
+  const text = input.value.trim();
+  if (!text) return;
+  if (!getKey()) { openLogin(true); return; }
+
+  msgsEl.querySelector(".hint")?.remove();
+  history.push({ role: "user", content: text });
+  addUser(text);
+  input.value = ""; autoresize();
+
+  const bubble = addAssistant();   // returns {el, srcs, body}
+  let raw = "";                // model text (after stripping #SOURCES line)
+  let pending = "";            // unprocessed stream bytes (may split a line)
+  let sourcesDone = false;
+  let lastRender = 0;
+
+  controller = new AbortController();
+  streaming = true;
+  btnSend.disabled = true;
+  btnStop.style.display = "inline-block";
+  setStatus("Searching the web\u2026");
+
+  const render = (final) => {
+    lastRender = Date.now();
+    if (final) {
+      bubble.body.innerHTML = mdToHtml(raw);   // sanitized output only
+      enhanceCode(bubble.body);                 // hljs + copy buttons once, at the end
+    } else {
+      bubble.body.textContent = raw;            // fast plain-text path while streaming
+    }
+    scrollDown(false);
+  };
+
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Auth": getKey() },
+      body: JSON.stringify({ messages: history.slice(-HISTORY_SENT) }),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 300);
+      let msg = "HTTP " + res.status;
+      try { msg = JSON.parse(detail).detail || msg; } catch {}
+      bubble.el.classList.add("error");
+      if (res.status === 401) { msg += " — opening key prompt."; openLogin(true); }
+      escText(bubble.body, msg);
+      setStatus(""); streaming = false; finish();
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pending += dec.decode(value, { stream: true });
+
+      // peel complete lines while we're still looking for the #SOURCES header
+      if (!sourcesDone) {
+        const nl = pending.indexOf("\n");
+        if (nl === -1) continue;
+        const first = pending.slice(0, nl);
+        pending = pending.slice(nl + 1);
+        if (first.startsWith("#SOURCES ")) {
+          try { renderSources(bubble.srcs, JSON.parse(first.slice(9))); } catch {}
+        } else {
+          raw += first + "\n";
+        }
+        sourcesDone = true;
+        setStatus("Thinking\u2026");
+      }
+
+      raw += pending.replace(/\n$/, "");  // keep trailing newline for later chunks
+      pending = pending.endsWith("\n") ? "\n" : "";
+      if (Date.now() - lastRender > RENDER_MS) {
+        bubble.body.textContent = raw;    // fast path while streaming: plain text
+        setStatus("");
+        scrollDown(false);
+        lastRender = Date.now();
+      }
+    }
+    if (pending) raw += pending;
+    history.push({ role: "assistant", content: raw });
+    render(true);                          // full markdown + highlight once done
+  } catch (err) {
+    if (err.name === "AbortError") {
+      if (raw) history.push({ role: "assistant", content: raw });
+      setStatus(""); render(true);
+    } else {
+      bubble.el.classList.add("error");
+      escText(bubble.body, "Network error: " + err.message + ". Is the Pi / tunnel up?");
+    }
+  } finally {
+    streaming = false;
+    finish();
+  }
+
+  function finish() {
+    btnSend.disabled = false;
+    btnStop.style.display = "none";
+    controller = null;
+    setStatus("");
+    input.focus();
+  }
+}
+</script>
+</body>
+</html>
