@@ -9,13 +9,30 @@ and replies stream token-by-token.
 homegpt/
 ├── api/index.py        # FastAPI backend (Vercel serverless function)
 ├── public/index.html   # frontend (vanilla JS, no build step)
+├── pi/setup.sh         # one-command Raspberry Pi installer
 ├── vercel.json         # rewrite /api/* -> function, maxDuration 60
 ├── requirements.txt
 ├── .env.example        # env var reference
 └── README.md
 ```
 
-## 1. Raspberry Pi setup (one-time)
+## 1. Raspberry Pi setup
+
+### The easy way (one command, run on the Pi over SSH)
+```bash
+curl -fsSL https://raw.githubusercontent.com/matantan55/homegpt/master/pi/setup.sh | bash
+```
+The script (`pi/setup.sh`) installs Ollama, pulls your model, sets
+`OLLAMA_KEEP_ALIVE=10m`, installs cloudflared from the official apt repo,
+creates the tunnel, writes `/etc/cloudflared/config.yml`, installs the
+systemd service, and verifies it is running. It only pauses for: sudo
+passwords, the Cloudflare login URL (open it on your laptop, pick your
+domain), and your hostname (e.g. `llm.example.com`). At the end it prints
+the exact remaining steps - the Cloudflare Access service token (dashboard
+only, ~2 minutes) and the `vercel env add` commands with your values filled
+in. Safe to re-run: everything it finds already installed is skipped.
+
+### The manual way (or when the script stops at a step)
 
 ### Ollama + model
 ```bash
