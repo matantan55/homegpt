@@ -350,6 +350,16 @@ async def chat(body: ChatRequest, request: Request):
     return StreamingResponse(stream_answer(query, history), media_type="text/plain; charset=utf-8")
 
 
+@app.middleware("http")
+async def strip_vercel_prefix(request: Request, call_next):
+    """Vercel rewrites /api/<x> to the function, which receives the path
+    /api/index/<x>. Strip the function base so routes are canonical."""
+    p = request.scope.get("path", "")
+    if p.startswith("/api/index/") and p != "/api/index":
+        request.scope["path"] = p[len("/api/index"):]
+    return await call_next(request)
+
+
 # Register twice so it works whether Vercel hands us the full /api/... path
 # (rewrite preserves it) or the bare path (function mounted at /api/index).
 app.include_router(router)
